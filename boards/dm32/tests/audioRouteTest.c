@@ -18,8 +18,20 @@ int main(void)
 		bool fm_open = s.fm && !s.transmitting && !s.pcm && s.rx_audio;
 		bool analog = fm_open && !s.aprs_listen;
 
+		// Station mode must never switch the FM RX source when squelch changes, and must not play
+		// receive audio while muted, during transmit or during PCM. Other modes remain unchanged.
+		dm32_audio_route_t station = dm32_station_audio_route(s, false, false, true);
+		dm32_audio_route_t standard = dm32_station_audio_route(s, false, false, false);
+		if (s.fm && !s.transmitting) {
+			CHECK(!station.fd6818_spk && station.path_pin && station.fm_play == fm_open && station.af_on);
+		} else {
+			CHECK(station.fd6818_spk == standard.fd6818_spk && station.path_pin == standard.path_pin &&
+			      station.fm_play == standard.fm_play && station.af_on == standard.af_on);
+		}
+
 		// Shared: PTB14 PTB15's complement, the AF output never touched
 		dm32_audio_route_t a = dm32_audio_route(s, false, false);
+		CHECK(standard.fd6818_spk == a.fd6818_spk && standard.path_pin == a.path_pin && standard.fm_play == a.fm_play && standard.af_on == a.af_on);
 		CHECK(a.fd6818_spk == analog && a.path_pin == !analog && a.af_on && a.fm_play == (fm_open && s.aprs_listen));
 
 		// Stock usage: the same speaker source; PTB14 by the mode alone
