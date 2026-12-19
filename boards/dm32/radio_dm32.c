@@ -183,7 +183,11 @@ static volatile bool fm_af_ready;
 #define AMP_RADIO	0x01u	// receive audio
 #define AMP_PCM		0x02u	// speaker PCM
 #define AMP_SIDE	0x40u	// the transmitted tone's sidetone
+#define AMP_STATION	0x08u	// continuous FM receive amplifier (station build only)
 #define AMP_BCAST	0x04u	// the broadcast receiver (dm32_bcast_audio)
+#ifndef DM32_STATION_AUDIO
+#define DM32_STATION_AUDIO 0
+#endif
 static uint8_t amp_users;	// AMP_* bits (the debug link's board.amp_users)
 
 static void speaker_source(void);
@@ -547,6 +551,9 @@ static void set_mode(radio_mode_t m)
 	if (m == mode) {
 		return;
 	}
+	if (DM32_STATION_AUDIO) {
+		amp(AMP_STATION, false);
+	}
 	if (BOARD_FM_AF_GATED) {
 		fm_af_ready = false;	// the mode table owns 0x47 even if a beep ends during the switch
 	}
@@ -692,6 +699,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
 	if (!board_in_band(hz, true) || rf_unlocked) {
 		return false;
+	}
+	if (DM32_STATION_AUDIO) {
+		amp(AMP_STATION, false);
 	}
 	wake();
 	tx_uhf = hz >= UHF_FROM_HZ;
@@ -922,10 +932,13 @@ static void status(radio_status_t *st)
 // BOARD_FM_AF_GATED: the mute comes before PTB15 turns to the codec, the unmute after it turns to the FD6818
 static void speaker_source(void)
 {
-	dm32_audio_route_t r = dm32_audio_route((dm32_audio_state_t){
+	// Keep the existing codec FM playback path selected throughout conventional FM receive.
+	// AM, digital modes, and TX retain the upstream routing.
+	bool station = DM32_STATION_AUDIO && mode == RADIO_MODE_FM && !transmitting && !fd6818_am_on(&fd);
+	dm32_audio_route_t r = dm32_station_audio_route((dm32_audio_state_t){
 		.fm = mode == RADIO_MODE_FM, .transmitting = transmitting, .pcm = pcm_on, .rx_audio = rx_audio,
 		.aprs_listen = aprs_listen,
-	}, BOARD_PATH_PIN_BY_MODE, BOARD_FM_AF_GATED);
+	}, BOARD_PATH_PIN_BY_MODE, BOARD_FM_AF_GATED, station);
 	bool gate = BOARD_FM_AF_GATED && fm_af_ready && !transmitting && fd.bus != NULL;
 	if (gate && !r.af_on) {
 		fd6818_af_mute(&fd, true);
@@ -941,6 +954,10 @@ static void speaker_source(void)
 		uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
 		hrc7000_audio_bits(&modem, r.fm_play ? C7_AUDIO_FM_PLAY : 0, r.fm_play ? 0 : C7_AUDIO_FM_PLAY);
 		hrc_irq_restore(s);
+	}
+	if (DM32_STATION_AUDIO) {
+		// Apply after the codec playback gate and source are set, so the initial enable is muted.
+		amp(AMP_STATION, station && have_rx);
 	}
 }
 
