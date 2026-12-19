@@ -40,4 +40,15 @@ static inline dm32_audio_route_t dm32_audio_route(dm32_audio_state_t s, bool by_
 	};
 }
 
+// Station FM receive keeps the codec selected while squelch opens/closes. The same hardware path is already
+// used for FM while APRS listens; only the FM playback gate follows the squelch. Do not enable APRS itself.
+static inline dm32_audio_route_t dm32_station_audio_route(dm32_audio_state_t s, bool by_mode, bool af_gated,
+							 bool station)
+{
+	if (station && s.fm && !s.transmitting) {
+		s.aprs_listen = true;	// route through the codec, not the direct AF output
+	}
+	return dm32_audio_route(s, by_mode, af_gated);
+}
+
 #endif
