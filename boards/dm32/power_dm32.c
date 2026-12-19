@@ -30,6 +30,11 @@ static void init(void)
 
 static void latch(bool on)
 {
+#if defined(DM32_STATION_AUDIO) && DM32_STATION_AUDIO
+	if (!on) {
+		hrc_pin_write(PIN_AMP_EN, false);
+	}
+#endif
 	hrc_pin_write(PIN_POWER_LATCH, on);
 }
 
