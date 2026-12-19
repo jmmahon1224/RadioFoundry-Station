@@ -1,0 +1,36 @@
+name: Station DM32 firmware alpha
+
+on:
+  push:
+    branches: [station-mode]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  station-firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Audio route regression tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -I boards/dm32 boards/dm32/tests/audioRouteTest.c -o /tmp/audio-route-test
+          /tmp/audio-route-test
+      - name: Build DM32 station variant with upstream pinned C-SKY toolchain
+        run: tools/docker/csky-toolchain/run.sh make BOARD=dm32 STATION_AUDIO=1 -j2
+      - name: Collect firmware and checksums (no proprietary codec)
+        run: |
+          mkdir -p station-artifacts
+          cp build/dm32/rfoundry_dm32.bin station-artifacts/
+          (cd station-artifacts && sha256sum rfoundry_dm32.bin > SHA256SUMS)
+          cp docs/station-audio-alpha.md station-artifacts/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadioFoundry-Station-DM32-alpha
+          path: station-artifacts/
+          if-no-files-found: error
