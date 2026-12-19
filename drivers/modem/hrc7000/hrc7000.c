@@ -273,16 +273,33 @@ void hrc7000_codec_dac_to_tx(hrc7000_t *d, bool on)
 	}
 }
 
-void hrc7000_fm_rx(hrc7000_t *d, bool wide)
+static void fm_rx_setup(hrc7000_t *d, bool wide, bool play)
 {
 	hrc7000_wr(d, C7_FM_BANDWIDTH, wide ? 0x4F : 0x40);
 	hrc7000_wr(d, C7_FM_DEV_COEF, wide ? 0x40A20 : 0x40A25);
 	hrc7000_wr(d, C7_FM_PTT, 0);
 	// Not the PCM bits: the PCM stream owns them (platform audio_pcm.c). Clearing the mic PCM bit here stopped a beep's
 	// stream when its own key retuned the receiver, and no beep played again
-	hrc7000_audio_bits(d, C7_AUDIO_FM_PLAY, 0);
-	hrc7000_codec_wr(d, C7_CODEC_GCR_DACL, (uint8_t)(C7_GCR_DACL_0DB | d->dac_gain));
+	if (play) {
+		hrc7000_audio_bits(d, C7_AUDIO_FM_PLAY, 0);
+	} else {
+		hrc7000_audio_bits(d, 0, C7_AUDIO_FM_PLAY);
+	}
+	uint8_t gain = (uint8_t)(C7_GCR_DACL_0DB | d->dac_gain);
+	if (play || hrc7000_codec_rd(d, C7_CODEC_GCR_DACL) != gain) {
+		hrc7000_codec_wr(d, C7_CODEC_GCR_DACL, gain);
+	}
 	hrc7000_wr(d, C7_WORK_MODE, C7_WORK_MODE_FM);
+}
+
+void hrc7000_fm_rx(hrc7000_t *d, bool wide)
+{
+	fm_rx_setup(d, wide, true);
+}
+
+void hrc7000_fm_rx_muted(hrc7000_t *d, bool wide)
+{
+	fm_rx_setup(d, wide, false);
 }
 
 uint32_t hrc7000_fm_tx_dev_coef(const hrc7000_t *d, bool wide)

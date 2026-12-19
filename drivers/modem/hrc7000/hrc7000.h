@@ -255,6 +255,8 @@ uint16_t hrc7000_sample_gain_q15(int db);
 
 // FM receive / transmit (8.2). wide = 25 kHz. FM receive turns the FM audio path to the speaker on
 void hrc7000_fm_rx(hrc7000_t *d, bool wide);
+// Configure FM without pulsing playback on during a muted retune.
+void hrc7000_fm_rx_muted(hrc7000_t *d, bool wide);
 #define HRC7000_FM_TX_LIMIT_DEF	4u	// the KP value; about 1.65 kHz peak at 25 kHz (BENCH)
 void hrc7000_fm_tx(hrc7000_t *d, bool wide);
 // FM_DEV_COEF for a transmission: the limiter for the bandwidth, the RX and TX deviation coefficients

@@ -7066,6 +7066,9 @@ static const tr_id_t n_sigout_local[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VAL
 #define ACTION(nm, syn_, a) { nm, syn_, ST_ACTION, a, 0, { { 0, 0, 0, NULL } } }
 
 static const set_item_t s_sound[] = {
+#if defined(DM32_STATION_AUDIO) && DM32_STATION_AUDIO
+	TOGGLE(TRN(SET_LABEL_STATION_AUDIO, "Monitor/Scanner"), "station amplifier continuous audio", UI_SET_STATION_AUDIO),
+#endif
 	NUMBER(TRN(TITLE_VOLUME, "Volume"), "speaker loudness", UI_SET_VOLUME, 0, RADIO_VOLUME_MAX, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_KEY_TONES, "Key tones"), "beep", UI_SET_KEY_TONES),
 	NUMBER(TRN(SET_LABEL_TONE_VOLUME, "Tone volume"), NULL, UI_SET_TONE_VOLUME, 0, 10, 1, NULL),

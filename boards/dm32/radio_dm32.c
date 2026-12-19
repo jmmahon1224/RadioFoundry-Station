@@ -18,6 +18,9 @@
 #include "modem/hrc7000/hrc7000.h"
 #include "fm_rx_audio.h"
 #include "audio_route.h"
+#if defined(DM32_STATION_AUDIO) && DM32_STATION_AUDIO
+#include "settings/settings.h"
+#endif
 #include "hrc_afsk.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
@@ -188,6 +191,7 @@ static volatile bool fm_af_ready;
 #ifndef DM32_STATION_AUDIO
 #define DM32_STATION_AUDIO 0
 #endif
+static volatile bool station_rx, station_tuning; // shared with the PCM callback
 static uint8_t amp_users;	// AMP_* bits (the debug link's board.amp_users)
 
 static void speaker_source(void);
@@ -592,6 +596,19 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 	if (!board_in_band(hz, false) || (am && mode != RADIO_MODE_FM)) {
 		return false;
 	}
+#if DM32_STATION_AUDIO
+	bool next_station = mode == RADIO_MODE_FM && !am && !(SETTINGS_FIELD(sound_flags) & SETTINGS_SCANNER_OFF);
+	uint32_t irq = hrc_irq_save();
+	station_tuning = next_station || station_rx;
+	if (station_tuning) {
+		// Close the playback gate before moving the synthesizer. Leave the PCM controls alone.
+		hrc7000_audio_bits(&modem, 0, C7_AUDIO_FM_PLAY);
+		if (!next_station)
+			amp(AMP_STATION, false);
+	}
+	station_rx = next_station;
+	hrc_irq_restore(irq);
+#endif
 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
 	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep;
 	wake();
@@ -614,8 +631,12 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 #endif
 		fd6818_set_state(&fd, FD6818_STATE_RX);
 		hrc_dac_b_power(false);
-		hrc7000_fm_rx(&modem, bw == RADIO_BW_25K);
-		hrc7000_audio_bits(&modem, 0, C7_AUDIO_FM_PLAY);	// FM plays on the analog path (speaker_source)
+		if (DM32_STATION_AUDIO && station_rx) {
+			hrc7000_fm_rx_muted(&modem, bw == RADIO_BW_25K);
+		} else {
+			hrc7000_fm_rx(&modem, bw == RADIO_BW_25K);
+			hrc7000_audio_bits(&modem, 0, C7_AUDIO_FM_PLAY);
+		}
 		// The FD6818 detects the tone on its own demodulated audio: the C7000's detector gets no audio while the
 		// FD6818 plays FM to the speaker (hardware-dm32.md 8.4)
 		fd6818_set_rx_tone(&fd, fd_tone(tone != NULL ? tone->type : TONE_NONE), tone != NULL ? tone->value : 0);
@@ -633,7 +654,14 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 	have_rx = true;
 	transmitting = false;
 	rx_gate();
+#if DM32_STATION_AUDIO
+	irq = hrc_irq_save();
+	station_tuning = false;
+#endif
 	speaker_source();
+#if DM32_STATION_AUDIO
+	hrc_irq_restore(irq);
+#endif
 	return true;
 }
 
@@ -934,7 +962,7 @@ static void speaker_source(void)
 {
 	// Keep the existing codec FM playback path selected throughout conventional FM receive.
 	// AM, digital modes, and TX retain the upstream routing.
-	bool station = DM32_STATION_AUDIO && mode == RADIO_MODE_FM && !transmitting && !fd6818_am_on(&fd);
+	bool station = DM32_STATION_AUDIO && station_rx && mode == RADIO_MODE_FM && !transmitting && !fd6818_am_on(&fd);
 	dm32_audio_route_t r = dm32_station_audio_route((dm32_audio_state_t){
 		.fm = mode == RADIO_MODE_FM, .transmitting = transmitting, .pcm = pcm_on, .rx_audio = rx_audio,
 		.aprs_listen = aprs_listen,
@@ -952,7 +980,9 @@ static void speaker_source(void)
 	}
 	if (mode == RADIO_MODE_FM && !transmitting) {
 		uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
-		hrc7000_audio_bits(&modem, r.fm_play ? C7_AUDIO_FM_PLAY : 0, r.fm_play ? 0 : C7_AUDIO_FM_PLAY);
+		bool play = r.fm_play && !(DM32_STATION_AUDIO && station_tuning);
+		if (!station || play != ((modem.audio_ctl & C7_AUDIO_FM_PLAY) != 0))
+			hrc7000_audio_bits(&modem, play ? C7_AUDIO_FM_PLAY : 0, play ? 0 : C7_AUDIO_FM_PLAY);
 		hrc_irq_restore(s);
 	}
 	if (DM32_STATION_AUDIO) {

@@ -255,6 +255,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return radio_volume_step(SETTINGS_FIELD(volume));
 	case UI_SET_KNOB_WHEN_LOCKED:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_KNOB_LOCK) == 0;	// stored as the lock, shown as the knob working
+#if defined(DM32_STATION_AUDIO) && DM32_STATION_AUDIO
+	case UI_SET_STATION_AUDIO:
+		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SCANNER_OFF) == 0;
+#endif
 	case UI_SET_HANDSET_SPK:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
 	case UI_SET_BRIGHTNESS: {
@@ -631,6 +635,15 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 							st->sound_flags & ~SETTINGS_KNOB_LOCK);
 		settings_end(hal_millis());
 		return true;
+#if defined(DM32_STATION_AUDIO) && DM32_STATION_AUDIO
+	case UI_SET_STATION_AUDIO:
+		st = settings_begin();
+		st->sound_flags = (uint8_t)(value ? st->sound_flags & ~SETTINGS_SCANNER_OFF :
+						   st->sound_flags | SETTINGS_SCANNER_OFF);
+		settings_end(hal_millis());
+		radio_req_retune();
+		return true;
+#endif
 	case UI_SET_HANDSET_SPK:	// ui_svc_apply hands it to radio/speaker_out.h
 		st = settings_begin();
 		st->sound_flags = (uint8_t)(value != 0 ? st->sound_flags | SETTINGS_SOUND_HANDSET_SPK :
