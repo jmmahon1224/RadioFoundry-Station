@@ -24,3 +24,10 @@ DISPLAY_INSET_LEFT := 10
 DISPLAY_INSET_RIGHT := 10
 DISPLAY_INSET_TOP := 5
 DISPLAY_INSET_BOTTOM := 5
+
+# Station alpha: default to continuous amplifier / codec FM audio. STATION_AUDIO=0 restores upstream routing.
+STATION_AUDIO ?= 1
+ifneq ($(filter $(STATION_AUDIO),0 1),$(STATION_AUDIO))
+$(error STATION_AUDIO must be 0 or 1)
+endif
+MCU_DEFS += -DDM32_STATION_AUDIO=$(STATION_AUDIO)
